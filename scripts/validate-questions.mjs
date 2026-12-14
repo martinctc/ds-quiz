@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const ROOT = process.cwd();
-const DIFFICULTIES = new Set(['easy', 'medium', 'hard']);
+const DIFFICULTIES = new Set(['easy', 'medium', 'hard', 'expert']);
 const DISPLAY_MODES = new Set(['one-at-a-time', 'all-at-once']);
 
 const errors = [];
@@ -41,6 +41,7 @@ const config = loadJson('config.json', 'config.json');
 
 let totalQuestions = 0;
 const seenIds = new Set();
+const prompts = new Map();
 
 if (questions !== null) {
   if (!isPlainObject(questions)) {
@@ -80,6 +81,20 @@ if (questions !== null) {
 
         if (!isNonEmptyString(question.question)) {
           errors.push(`${where}: "question" must be a non-empty string`);
+        } else {
+          const prompt = `${question.caseStudy || ''} ${question.question}`.trim().toLowerCase().replace(/\s+/g, ' ');
+          if (prompts.has(prompt)) errors.push(`${where}: repeats ${prompts.get(prompt)}`);
+          prompts.set(prompt, question.id);
+        }
+        for (const field of ['topic', 'caseStudy']) {
+          if (question[field] !== undefined && !isNonEmptyString(question[field])) {
+            errors.push(`${where}: "${field}" must be a non-empty string`);
+          }
+        }
+        if (question.rationales !== undefined &&
+            (!Array.isArray(question.rationales) || question.rationales.length !== 4 ||
+             !question.rationales.every(isNonEmptyString))) {
+          errors.push(`${where}: "rationales" must explain all four options in order`);
         }
 
         if (!Array.isArray(question.options) || question.options.length !== 4) {
@@ -186,7 +201,17 @@ function validateConfig(cfg, bank) {
   }
 }
 
+function validateMix(mix, where) {
+  if (mix === undefined) return;
+  if (!isPlainObject(mix) || Object.entries(mix).some(([key, n]) =>
+    !DIFFICULTIES.has(key) || !Number.isInteger(n) || n < 0) ||
+    Object.values(mix).reduce((sum, n) => sum + n, 0) !== 100) {
+    errors.push(`${where}: use non-negative integer difficulty percentages totalling 100`);
+  }
+}
+
 function validatePresets(cfg, bank) {
+  validateMix(cfg.difficultyMix, 'config.json: difficultyMix');
   const presets = cfg.presets;
   if (!isPlainObject(presets)) {
     errors.push('config.json: "presets" must be an object');
@@ -210,10 +235,6 @@ function validatePresets(cfg, bank) {
     (sum, category) => sum + (Array.isArray(bank[category]) ? bank[category].length : 0),
     0
   );
-  const smallestCategory = categories.reduce((min, category) => {
-    const size = Array.isArray(bank[category]) ? bank[category].length : 0;
-    return Math.min(min, size);
-  }, Infinity);
 
   for (const [key, preset] of entries) {
     const where = `config.json: presets["${key}"]`;
@@ -226,6 +247,10 @@ function validatePresets(cfg, bank) {
     if (!isNonEmptyString(preset.label)) {
       errors.push(`${where}.label must be a non-empty string`);
     }
+    validateMix(preset.difficultyMix, `${where}.difficultyMix`);
+    const mix = preset.difficultyMix || cfg.difficultyMix;
+    const smallestCategory = Math.min(...categories.map(category => Array.isArray(bank[category])
+      ? bank[category].filter(q => !mix || mix[q?.difficulty] > 0).length : 0));
 
     const hasTotal = preset.totalQuestions !== undefined;
     const hasPerCategory = preset.questionsPerCategory !== undefined;
@@ -243,16 +268,11 @@ function validatePresets(cfg, bank) {
         errors.push(
           `${where}.totalQuestions (${preset.totalQuestions}) exceeds the total available questions (${totalAvailable})`
         );
-      } else {
+      } else if (key !== 'weakness' && key !== 'specialist') {
         const maxPerCategory = Math.ceil(preset.totalQuestions / categories.length);
         if (maxPerCategory > smallestCategory) {
           errors.push(
             `${where}.totalQuestions requires up to ${maxPerCategory} questions per category, but the smallest category has ${smallestCategory}`
-          );
-        }
-        if (preset.totalQuestions < categories.length) {
-          warnings.push(
-            `${where}.totalQuestions is smaller than the number of categories (${categories.length}); some categories will be skipped`
           );
         }
       }

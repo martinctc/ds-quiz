@@ -4,9 +4,9 @@ Single-page assessment tool that helps data professionals measure strengths and 
 
 ## ✨ Features
 
-- Question bank grouped into nine categories: statistics, machine learning, programming, data manipulation, mathematics, domain knowledge, data engineering, data visualization, and ethics/governance.
-- Selectable assessment length (Quick, Standard, Full) with matching time limits.
-- Configurable sampling of questions per category with automatic shuffling of both questions and answer options.
+- Over 640 questions across 18 subjects, from probability and regression to experimentation, causal inference, forecasting, MLOps and applied AI.
+- Six modes with subject and difficulty sampling, code and data interpretation, and linked case studies.
+- Results by subject and topic, with explanations and option-specific feedback where provided.
 - Flexible delivery: present one question at a time or all questions at once, with optional review step before submission.
 - Timer support, progress tracking, and the ability to revisit answers prior to submitting.
 - Detailed post-submission results with overall score, category breakdown, strengths/weaknesses, a bar chart, and per-question explanations that highlight the correct answer and the user's choice.
@@ -26,7 +26,8 @@ Single-page assessment tool that helps data professionals measure strengths and 
 ├── questions.json   # Question bank grouped by category
 ├── config.json      # Assessment configuration options
 ├── scripts/
-│   └── validate-questions.mjs  # Schema validation for the question bank and config
+│   ├── validate-questions.mjs  # Schema validation for the question bank and config
+│   └── assessment.test.mjs     # Sampling, scoring metadata and spaced review tests
 ├── .github/workflows/
 │   ├── deploy.yml   # Publishes the site to GitHub Pages
 │   └── validate.yml # Validates the question bank on push / pull request
@@ -51,9 +52,20 @@ python -m http.server 8000
 # then open http://localhost:8000 in your browser
 ```
 
-### 3. Explore the quiz
+### 3. Choose a mode
 
 Open `index.html` in your browser via the local server. Start the assessment, answer questions, review your selections, and submit to see detailed results.
+
+| Mode | Questions | Time |
+| --- | ---: | ---: |
+| Quick | 15, sampling 15 subjects | 15 min |
+| Standard | 40 | 50 min |
+| Comprehensive | 80 | 110 min |
+| Expert | 50, advanced and expert only | 90 min |
+| Specialist | 20, 30 or 40 across selected subjects, capped by availability, or one complete case study | Untimed |
+| Weakness review | Up to 20 due questions, oldest first | Untimed |
+
+Select one or more subjects in Specialist to see their case studies. Each question repeats the shared information so it also works in a mixed assessment. Results show correct answers out of all questions presented, including skips. Strength and focus labels require at least four answered questions in that subject in the current attempt. This is a practical minimum for feedback, not a validated measure of proficiency. Quick, Standard and Expert give too few questions per subject for these labels.
 
 ## ⚙️ Configuration (`config.json`)
 
@@ -61,7 +73,8 @@ All runtime settings live in `config.json`. Key properties:
 
 | Key | Type | Description |
 | --- | --- | --- |
-| `presets` | object | Named assessment lengths. Each preset defines `label`, `totalQuestions`, and optional `timeLimitMinutes`. Questions are distributed as evenly as possible across categories. |
+| `presets` | object | Each mode defines `label`, `totalQuestions` and optional `timeLimitMinutes`. `specialist` and `weakness` use the total as a cap for mixed practice. |
+| `difficultyMix` | object | Target percentages across the assessment. A preset can override the mix. Missing or zero-weight levels are excluded. Subject availability can constrain the mix. Case studies and due reviews use the questions in the selected set. |
 | `defaultPreset` | string | Key of the preset selected by default (e.g. `"standard"`). |
 | `displayMode` | string | `"one-at-a-time"` (default) or `"all-at-once"`. |
 | `allowReview` | boolean | Enables the dedicated review screen before final submission. |
@@ -76,7 +89,7 @@ All runtime settings live in `config.json`. Key properties:
 
 `questionCounts` is still supported as a legacy fallback when `presets` is absent. When both are present, `presets` takes precedence.
 
-Example:
+Example of a smaller configuration:
 
 ```json
 {
@@ -110,8 +123,9 @@ Completed attempts are saved in the browser's `localStorage` under the key `ds-q
 Notes:
 
 - History is per browser and per device. It is never uploaded.
-- Only summary data is stored (score, category percentages, timing). Individual answers are not saved.
-- Set `showHistory` to `false` to disable the feature, and use `historyLimit` to cap how many attempts are retained.
+- Attempt summaries include score, subject percentages and timing. Selected answers are not saved.
+- `ds-quiz:review:v1` stores missed or unanswered question IDs, review stages and due times. A miss is due immediately. Each successful due review schedules another after 1, 3 and then 7 days. A fourth success retires the item. Another miss restarts the schedule. Clearing history deletes both records.
+- Set `showHistory` to `false` to disable history and review tracking. `historyLimit` caps the attempt list independently of the review schedule.
 - If `localStorage` is unavailable (for example, strict private browsing), the assessment still works and history is simply not saved.
 
 ## 🛠 Question Bank Admin Panel (`?admin=1`)
@@ -172,6 +186,8 @@ Guidelines:
 
 - Use a unique `id` per question (prefix by category for clarity).
 - Provide exactly four options; `correctAnswer` is the **zero-based index** of the correct option.
+- Use `topic` for a short diagnostic label. Use identical `caseStudy` text on related items in a subject. Use `\n` for line breaks in code or tables.
+- Optional `rationales` contains four explanations in the original option order. They follow their options during shuffling.
 - Keep explanations concise but informative—these display after submission.
 - Maintain at least as many questions per category as your `questionCounts` request to preserve randomness.
 
@@ -184,8 +200,9 @@ Use this rubric when assigning `difficulty` so the meaning of each level stays c
 | `easy` | Recall or recognition of a single concept, definition, or fact. | "Which distribution models the number of successes in n independent Bernoulli trials?" |
 | `medium` | Application or interpretation, often combining two concepts or reading a result correctly. | "A hypothesis test returns a p-value of 0.03. Which interpretation is correct?" |
 | `hard` | Multi-step reasoning, edge cases, trade-offs, or specialized knowledge. | "Why can a mutable default argument such as `def f(x=[])` cause subtle bugs in Python?" |
+| `expert` | Evaluate competing explanations or identify what cannot be inferred without further assumptions. | "Which covariance is missing from this contrast's standard error?" |
 
-A useful check: if a practitioner who knows the concept can answer on first read, it is `easy`; if they must reason or apply it, `medium`; if they need deep or specialized reasoning, `hard`.
+The interface labels these levels Foundational, Intermediate, Advanced and Expert. The default target is 15%, 35%, 35% and 15% respectively. Expert mode targets 50% advanced and 50% expert.
 
 ## ✅ Validating the Question Bank
 
@@ -195,6 +212,7 @@ Run locally (Node 18+):
 
 ```powershell
 node scripts/validate-questions.mjs
+node --test scripts/assessment.test.mjs
 ```
 
 The script checks for:
@@ -203,7 +221,7 @@ The script checks for:
 - Unique, non-empty question `id`s.
 - Exactly four non-empty `options` per question.
 - `correctAnswer` as an integer between 0 and 3.
-- A non-empty `explanation` and a valid `difficulty` (`easy`, `medium`, `hard`).
+- A non-empty `explanation`, a valid `difficulty` (`easy`, `medium`, `hard`, `expert`), distinct prompts, optional topic, case and rationale fields, and valid difficulty mixes.
 - Presets that reference real categories, fit within the available question counts, and define valid time limits.
 - History settings (`showHistory`, `historyLimit`) when present.
 

@@ -23,17 +23,26 @@
             <div class="card">
                 <h2 id="welcome-heading" tabindex="-1">Welcome!</h2>
                 <p>
-                    This assessment covers statistics, machine learning, programming, data manipulation,
-                    mathematics, domain knowledge, data engineering, data visualization, and ethics and
-                    governance. Your responses will help identify strengths and areas for growth.
+                    Practise across the data science curriculum, focus on specific subjects or revisit
+                    questions you missed. After each attempt, review your results by subject and topic.
                 </p>
                 <p class="disclaimer">
                     This is a self-assessment for learning and practice. It is not a certification or a
                     substitute for professional evaluation.
                 </p>
                 <fieldset class="length-fieldset">
-                    <legend>Assessment length</legend>
+                    <legend>Assessment mode</legend>
                     <div id="length-selector" class="length-selector"></div>
+                </fieldset>
+                <fieldset id="specialist-settings" class="length-fieldset hidden">
+                    <legend>Choose one or more subjects</legend>
+                    <div id="subjects"></div>
+                    <label>Questions
+                        <select id="specialist-count"><option>20</option><option>30</option><option>40</option></select>
+                    </label>
+                    <label>Case study
+                        <select id="case-choice"><option value="">Mixed questions</option></select>
+                    </label>
                 </fieldset>
                 <div class="config-summary" id="config-summary"></div>
                 <button id="start-btn" class="primary-btn" type="button">Start Assessment</button>
@@ -63,7 +72,7 @@
                             </table>
                         </div>
                     </details>
-                    <p class="history-note">Attempt history is stored only in this browser. Nothing is uploaded.</p>
+                    <p class="history-note">This browser stores attempt summaries and review dates for missed questions. Clear history removes both.</p>
                 </section>
             </div>
         </section>
@@ -112,7 +121,8 @@
                 </header>
                 <div class="results-grid">
                     <div class="results-overview">
-                        <canvas id="category-chart" aria-label="Bar chart of score by category" aria-describedby="chart-data" role="img"></canvas>
+                        <div class="chart-frame"><canvas id="category-chart" aria-label="Bar chart of score by category" aria-describedby="chart-data" role="img"></canvas></div>
+                        <details><summary>Results by topic</summary><div id="topic-results"></div></details>
                         <div id="chart-data" class="sr-only"></div>
                         <div class="score-breakdown" id="score-breakdown"></div>
                         <div class="strengths-weaknesses" id="strengths-weaknesses"></div>
@@ -164,9 +174,10 @@
 
                 <label for="admin-difficulty">Difficulty</label>
                 <select id="admin-difficulty" name="difficulty">
-                    <option value="easy">Easy</option>
-                    <option value="medium" selected>Medium</option>
-                    <option value="hard">Hard</option>
+                    <option value="easy">Foundational</option>
+                    <option value="medium" selected>Intermediate</option>
+                    <option value="hard">Advanced</option>
+                    <option value="expert">Expert</option>
                 </select>
 
                 <button type="submit" class="primary-btn admin-submit">Add question</button>

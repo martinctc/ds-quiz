@@ -19,3 +19,5 @@ jobs:
           node-version: "22"
       - name: Validate questions.json and config.json
         run: node scripts/validate-questions.mjs
+      - name: Test assessment sampling and review
+        run: node --test scripts/assessment.test.mjs
