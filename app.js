@@ -5,6 +5,7 @@ const REVIEW_STORAGE_KEY = 'ds-quiz:review:v1';
 const LEVELS = { easy: 'Foundational', medium: 'Intermediate', hard: 'Advanced', expert: 'Expert' };
 const ADMIN_STORAGE_KEY = 'ds-quiz:admin-questions:v1';
 const DEFAULT_HISTORY_LIMIT = 20;
+const MIN_SUBJECT_ANSWERS = 4;
 const TIMER_WARNING_SECONDS = [300, 60];
 const SWIPE_MIN_DISTANCE = 40;
 
@@ -967,8 +968,9 @@ function computeResults() {
             correctCount += 1;
         }
 
-        const entry = totalsByCategory.get(question.category) || { correct: 0, total: 0 };
+        const entry = totalsByCategory.get(question.category) || { correct: 0, total: 0, answered: 0 };
         entry.total += 1;
+        if (typeof userAnswer === 'number') entry.answered++;
         if (isCorrect) entry.correct += 1;
         totalsByCategory.set(question.category, entry);
         const label = `${formatCategory(question.category)} · ${question.topic}`;
@@ -984,6 +986,7 @@ function computeResults() {
         category,
         correct: stats.correct,
         total: stats.total,
+        answered: stats.answered,
         percentage: stats.total ? Math.round((stats.correct / stats.total) * 100) : 0
     }));
 
@@ -1057,8 +1060,16 @@ function renderScoreBreakdown(breakdown) {
 }
 
 function renderStrengthsAndWeaknesses(breakdown) {
-    const strengths = breakdown.filter(item => item.percentage >= state.config.strengthThreshold);
-    const weaknesses = breakdown.filter(item => item.percentage <= state.config.weaknessThreshold);
+    const eligible = breakdown.filter(item => item.answered >= MIN_SUBJECT_ANSWERS);
+    const note = eligible.length < breakdown.length
+        ? `<p>Strength and focus labels require at least ${MIN_SUBJECT_ANSWERS} questions answered per subject in this attempt. Try Comprehensive or Specialist for more practice in each subject.</p>`
+        : '';
+    if (!eligible.length) {
+        dom.strengthsWeaknesses.innerHTML = note;
+        return;
+    }
+    const strengths = eligible.filter(item => item.percentage >= state.config.strengthThreshold);
+    const weaknesses = eligible.filter(item => item.percentage <= state.config.weaknessThreshold);
 
     const strengthsContent = strengths.length
         ? `<ul>${strengths.map(item => `<li>${formatCategory(item.category)} (${item.percentage}%)</li>`).join('')}</ul>`
@@ -1066,9 +1077,10 @@ function renderStrengthsAndWeaknesses(breakdown) {
 
     const weaknessesContent = weaknesses.length
         ? `<ul>${weaknesses.map(item => `<li>${formatCategory(item.category)} (${item.percentage}%)</li>`).join('')}</ul>`
-        : '<p>No categories below the weakness threshold! 🎉</p>';
+        : '<p>No qualifying subjects at or below the focus threshold.</p>';
 
     dom.strengthsWeaknesses.innerHTML = `
+        ${note}
         <div class="panel strengths">
             <h3>Strength Areas</h3>
             ${strengthsContent}

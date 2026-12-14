@@ -12,7 +12,8 @@ function quiz() {
   const removed = [];
   let now = 0;
   const app = runInNewContext(`${read('app.js')}
-    ({state, dom, window, prepareSelectedQuestions, updateReviews, loadReviews, getTimeLimit, clearHistory, renderHistory})`, {
+    ({state, dom, window, prepareSelectedQuestions, updateReviews, loadReviews, getTimeLimit,
+      clearHistory, renderHistory, computeResults, renderStrengthsAndWeaknesses})`, {
     document: { addEventListener() {} },
     window: { localStorage: {
       getItem: key => store.get(key),
@@ -32,6 +33,26 @@ function quiz() {
   };
   return app;
 }
+
+test('subject labels require four answers, while scores still count skipped questions', () => {
+  const app = quiz();
+  app.dom.strengthsWeaknesses = {};
+  const questions = bank.statistics.slice(0, 4).map(q => ({ ...q, category: 'statistics' }));
+  app.state.selectedQuestions = questions;
+  const render = () => {
+    const results = app.computeResults();
+    app.renderStrengthsAndWeaknesses(results.categoryBreakdown);
+    return app.dom.strengthsWeaknesses.innerHTML;
+  };
+  assert.doesNotMatch(render(), /Focus Areas/);
+  for (const q of questions.slice(0, 3)) app.state.answers.set(q.id, q.correctAnswer);
+  assert.equal(app.computeResults().percentage, 75);
+  assert.doesNotMatch(render(), /Strength Areas/);
+  app.state.answers.set(questions[3].id, (questions[3].correctAnswer + 1) % 4);
+  assert.match(render(), /Statistics \(75%\)/);
+  app.state.answers.set(questions[0].id, (questions[0].correctAnswer + 1) % 4);
+  assert.match(render(), /Focus Areas[\s\S]*Statistics \(50%\)/);
+});
 
 test('general modes balance subjects and difficulty without losing answer keys', () => {
   const app = quiz();

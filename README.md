@@ -65,7 +65,7 @@ Open `index.html` in your browser via the local server. Start the assessment, an
 | Specialist | 20, 30 or 40 across selected subjects, capped by availability, or one complete case study | Untimed |
 | Weakness review | Up to 20 due questions, oldest first | Untimed |
 
-Select one or more subjects in Specialist to see their case studies. Each question repeats the shared information so it also works in a mixed assessment. The results page shows correct and attempted counts by topic. A single question provides limited evidence of proficiency.
+Select one or more subjects in Specialist to see their case studies. Each question repeats the shared information so it also works in a mixed assessment. Results show correct answers out of all questions presented, including skips. Strength and focus labels require at least four answered questions in that subject in the current attempt. This is a practical minimum for feedback, not a validated measure of proficiency. Quick, Standard and Expert give too few questions per subject for these labels.
 
 ## ⚙️ Configuration (`config.json`)
 
