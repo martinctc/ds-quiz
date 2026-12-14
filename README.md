@@ -5,7 +5,7 @@ Single-page assessment tool that helps data professionals measure strengths and 
 ## ✨ Features
 
 - Over 640 questions across 18 subjects, from probability and regression to experimentation, causal inference, forecasting, MLOps and applied AI.
-- Six modes with subject and difficulty sampling, code and data interpretation, and linked case studies.
+- Four difficulty tiers, a Mixed round and two practice modes, each with at most ten questions.
 - Results by subject and topic, with explanations and option-specific feedback where provided.
 - Flexible delivery: present one question at a time or all questions at once, with optional review step before submission.
 - Timer support, progress tracking, and the ability to revisit answers prior to submitting.
@@ -56,16 +56,19 @@ python -m http.server 8000
 
 Open `index.html` in your browser via the local server. Start the assessment, answer questions, review your selections, and submit to see detailed results.
 
-| Mode | Questions | Time |
+| Mode | Target mix for a random round | Time |
 | --- | ---: | ---: |
-| Quick | 15, sampling 15 subjects | 15 min |
-| Standard | 40 | 50 min |
-| Comprehensive | 80 | 110 min |
-| Expert | 50, advanced and expert only | 90 min |
-| Specialist | 20, 30 or 40 across selected subjects, capped by availability, or one complete case study | Untimed |
-| Weakness review | Up to 20 due questions, oldest first | Untimed |
+| Foundational (default) | 8 foundational, 2 intermediate | 10 min |
+| Intermediate | 3 foundational, 6 intermediate, 1 advanced | 12 min |
+| Advanced | 1 foundational, 3 intermediate, 5 advanced, 1 expert | 15 min |
+| Expert | 3 intermediate, 3 advanced, 4 expert | 18 min |
+| Mixed | 3 foundational, 3 intermediate, 2 advanced, 2 expert | 15 min |
+| Specialist | Up to 10 questions from selected subjects at your chosen tier, or one case study | Untimed |
+| Weakness review | Up to 10 due questions, prioritising the oldest | Untimed |
 
-Select one or more subjects in Specialist to see their case studies. Each question repeats the shared information so it also works in a mixed assessment. Results show correct answers out of all questions presented, including skips. Strength and focus labels require at least four answered questions in that subject in the current attempt. This is a practical minimum for feedback, not a validated measure of proficiency. Quick, Standard and Expert give too few questions per subject for these labels.
+Each general round samples ten subjects at random. With shuffling enabled, advanced and expert questions are spread out so no more than two appear consecutively. Specialist, case studies and due reviews use the same spacing where the pool allows. Choose any tier at any time.
+
+Select one or more subjects in Specialist to see their case studies. Choosing a case overrides the tier. Results show correct answers out of all questions presented, including skips. Strength and focus labels require at least four answered questions in that subject in the current attempt. Choose a single subject in Specialist for this feedback.
 
 ## ⚙️ Configuration (`config.json`)
 
@@ -73,9 +76,9 @@ All runtime settings live in `config.json`. Key properties:
 
 | Key | Type | Description |
 | --- | --- | --- |
-| `presets` | object | Each mode defines `label`, `totalQuestions` and optional `timeLimitMinutes`. `specialist` and `weakness` use the total as a cap for mixed practice. |
+| `presets` | object | Each mode defines `label`, `totalQuestions` and optional `timeLimitMinutes`. `specialist` and `weakness` use the total as a cap. Presets with a `difficultyMix` populate the Specialist tier selector. |
 | `difficultyMix` | object | Target percentages across the assessment. A preset can override the mix. Missing or zero-weight levels are excluded. Subject availability can constrain the mix. Case studies and due reviews use the questions in the selected set. |
-| `defaultPreset` | string | Key of the preset selected by default (e.g. `"standard"`). |
+| `defaultPreset` | string | Key of the preset selected by default (e.g. `"foundational"`). |
 | `displayMode` | string | `"one-at-a-time"` (default) or `"all-at-once"`. |
 | `allowReview` | boolean | Enables the dedicated review screen before final submission. |
 | `shuffleQuestions` | boolean | Randomizes question order after sampling. |
@@ -94,11 +97,10 @@ Example of a smaller configuration:
 ```json
 {
 	"presets": {
-		"quick": { "label": "Quick", "totalQuestions": 10, "timeLimitMinutes": 10 },
-		"standard": { "label": "Standard", "totalQuestions": 20, "timeLimitMinutes": 20 },
-		"full": { "label": "Full", "totalQuestions": 30, "timeLimitMinutes": 30 }
+		"foundational": { "label": "Foundational", "totalQuestions": 10, "difficultyMix": { "easy": 80, "medium": 20 } },
+		"intermediate": { "label": "Intermediate", "totalQuestions": 10, "difficultyMix": { "easy": 30, "medium": 60, "hard": 10 } }
 	},
-	"defaultPreset": "standard",
+	"defaultPreset": "foundational",
 	"displayMode": "one-at-a-time",
 	"allowReview": true,
 	"shuffleQuestions": true,
@@ -106,7 +108,7 @@ Example of a smaller configuration:
 	"passingScore": 75,
 	"strengthThreshold": 75,
 	"weaknessThreshold": 60,
-	"timeLimitMinutes": 20,
+	"timeLimitMinutes": 10,
 	"showHistory": true,
 	"historyLimit": 20
 }
@@ -117,7 +119,7 @@ Example of a smaller configuration:
 Completed attempts are saved in the browser's `localStorage` under the key `ds-quiz:attempts:v1`. The welcome screen shows:
 
 - A summary line plus four stat cards: attempts, best score, latest score, and the change since the previous attempt.
-- A collapsible **Show details** table with completion time, assessment length, score, pass/fail, and time taken.
+- A collapsible **Show details** table with completion time, assessment mode, score, pass/fail, and time taken.
 - A **Clear history** button.
 
 Notes:
@@ -202,7 +204,7 @@ Use this rubric when assigning `difficulty` so the meaning of each level stays c
 | `hard` | Multi-step reasoning, edge cases, trade-offs, or specialized knowledge. | "Why can a mutable default argument such as `def f(x=[])` cause subtle bugs in Python?" |
 | `expert` | Evaluate competing explanations or identify what cannot be inferred without further assumptions. | "Which covariance is missing from this contrast's standard error?" |
 
-The interface labels these levels Foundational, Intermediate, Advanced and Expert. The default target is 15%, 35%, 35% and 15% respectively. Expert mode targets 50% advanced and 50% expert.
+The interface labels these levels Foundational, Intermediate, Advanced and Expert. Each tier combines levels as shown in the mode table above.
 
 ## ✅ Validating the Question Bank
 

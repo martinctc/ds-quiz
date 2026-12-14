@@ -1,39 +1,47 @@
 {
     "presets": {
-        "quick": {
-            "label": "Quick",
-            "totalQuestions": 15,
-            "timeLimitMinutes": 15
+        "foundational": {
+            "label": "Foundational",
+            "totalQuestions": 10,
+            "timeLimitMinutes": 10,
+            "difficultyMix": { "easy": 80, "medium": 20 }
         },
-        "standard": {
-            "label": "Standard",
-            "totalQuestions": 40,
-            "timeLimitMinutes": 50
+        "intermediate": {
+            "label": "Intermediate",
+            "totalQuestions": 10,
+            "timeLimitMinutes": 12,
+            "difficultyMix": { "easy": 30, "medium": 60, "hard": 10 }
         },
-        "full": {
-            "label": "Comprehensive",
-            "totalQuestions": 80,
-            "timeLimitMinutes": 110
+        "advanced": {
+            "label": "Advanced",
+            "totalQuestions": 10,
+            "timeLimitMinutes": 15,
+            "difficultyMix": { "easy": 10, "medium": 30, "hard": 50, "expert": 10 }
         },
         "expert": {
             "label": "Expert",
-            "totalQuestions": 50,
-            "timeLimitMinutes": 90,
-            "difficultyMix": { "hard": 50, "expert": 50 }
+            "totalQuestions": 10,
+            "timeLimitMinutes": 18,
+            "difficultyMix": { "medium": 30, "hard": 30, "expert": 40 }
+        },
+        "mixed": {
+            "label": "Mixed",
+            "totalQuestions": 10,
+            "timeLimitMinutes": 15,
+            "difficultyMix": { "easy": 30, "medium": 30, "hard": 20, "expert": 20 }
         },
         "specialist": {
             "label": "Specialist",
-            "totalQuestions": 40,
+            "totalQuestions": 10,
             "timeLimitMinutes": null
         },
         "weakness": {
             "label": "Weakness review",
-            "totalQuestions": 20,
+            "totalQuestions": 10,
             "timeLimitMinutes": null
         }
     },
-    "difficultyMix": { "easy": 15, "medium": 35, "hard": 35, "expert": 15 },
-    "defaultPreset": "standard",
+    "defaultPreset": "foundational",
     "displayMode": "one-at-a-time",
     "allowReview": true,
     "shuffleQuestions": true,
@@ -41,7 +49,7 @@
     "passingScore": 75,
     "strengthThreshold": 75,
     "weaknessThreshold": 60,
-    "timeLimitMinutes": 20,
+    "timeLimitMinutes": 10,
     "showHistory": true,
     "historyLimit": 20
 }
