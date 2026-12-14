@@ -9,16 +9,19 @@ const config = JSON.parse(read('config.json'));
 
 function quiz() {
   const store = new Map();
+  const removed = [];
   let now = 0;
   const app = runInNewContext(`${read('app.js')}
-    ({state, dom, prepareSelectedQuestions, updateReviews, loadReviews, getTimeLimit})`, {
+    ({state, dom, window, prepareSelectedQuestions, updateReviews, loadReviews, getTimeLimit, clearHistory, renderHistory})`, {
     document: { addEventListener() {} },
     window: { localStorage: {
       getItem: key => store.get(key),
-      setItem: (key, value) => store.set(key, value)
-    } },
+      setItem: (key, value) => store.set(key, value),
+      removeItem: key => { removed.push(key); store.delete(key); }
+    }, confirm: () => true, clearTimeout() {}, setTimeout() { return 1; } },
     Date: { now: () => now }
   });
+  app.removed = removed;
   Object.assign(app.state, { questions: bank, config });
   app.advance = days => { now += days * 86400000; };
   app.select = key => {
@@ -91,4 +94,36 @@ test('misses persist, return after 1, 3 and 7 days, then retire', () => {
     if (days) app.advance(days);
   }
   assert.equal(app.state.reviews.size, 0);
+});
+
+test('saved review-only data stays visible and can be cleared without attempts', () => {
+  const toggles = [];
+  const app = quiz();
+  app.state.reviews.set('missed-item', { step: 0, due: 0 });
+  app.dom.historySection = { classList: { add: name => toggles.push(name), remove: name => toggles.push(`!${name}`) } };
+  app.dom.historySummary = { textContent: '' };
+  app.dom.historyStats = { innerHTML: '' };
+  app.dom.historyDetails = { classList: { add: name => toggles.push(name), remove: name => toggles.push(`!${name}`) } };
+  app.dom.historyBody = { innerHTML: '' };
+  app.dom.clearHistoryBtn = { textContent: '' };
+  app.dom.specialist = { classList: { toggle() {} } };
+  app.dom.specialistCount = {};
+  app.dom.caseChoice = { value: '' };
+  app.dom.startBtn = {};
+  app.dom.configSummary = {};
+  app.dom.welcomeHeading = { focus() {} };
+  app.dom.announcer = { textContent: '' };
+  app.state.activeQuestionCounts = {};
+  app.state.config.showHistory = true;
+  app.state.history = [];
+  app.window.confirm = () => true;
+  app.state.reviews = new Map([['missed-item', { step: 0, due: 0 }]]);
+  app.renderHistory();
+  assert.equal(app.dom.historySummary.textContent, '1 question scheduled for review.');
+  assert.equal(app.dom.clearHistoryBtn.textContent, 'Clear saved reviews');
+  app.clearHistory();
+  assert.equal(app.state.reviews.size, 0);
+  assert.ok(app.removed.includes('ds-quiz:attempts:v1'));
+  assert.ok(app.removed.includes('ds-quiz:review:v1'));
+  assert.ok(toggles.includes('hidden'));
 });

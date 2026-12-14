@@ -1481,7 +1481,7 @@ function recordAttempt(results) {
 }
 
 function clearHistory() {
-    if (!state.history.length) return;
+    if (!state.history.length && !state.reviews.size) return;
 
     const confirmed = window.confirm('Clear all saved attempts and scheduled reviews from this browser? This cannot be undone.');
     if (!confirmed) return;
@@ -1506,13 +1506,26 @@ function clearHistory() {
 function renderHistory() {
     if (!dom.historySection) return;
 
-    if (!isHistoryEnabled() || state.history.length === 0) {
+    const hasAttempts = isHistoryEnabled() && state.history.length > 0;
+    const hasReviews = state.reviews.size > 0;
+    if (!hasAttempts && !hasReviews) {
         dom.historySection.classList.add('hidden');
         return;
     }
 
     dom.historySection.classList.remove('hidden');
 
+    if (!hasAttempts) {
+        dom.historySummary.textContent = `${state.reviews.size} question${state.reviews.size === 1 ? '' : 's'} scheduled for review.`;
+        dom.historyStats.innerHTML = '';
+        dom.historyDetails.classList.add('hidden');
+        dom.historyBody.innerHTML = '';
+        dom.clearHistoryBtn.textContent = 'Clear saved reviews';
+        return;
+    }
+
+    dom.historyDetails.classList.remove('hidden');
+    dom.clearHistoryBtn.textContent = 'Clear history';
     const attempts = state.history;
     const best = attempts.reduce((max, attempt) => Math.max(max, attempt.percentage), 0);
     const latest = attempts[0];
