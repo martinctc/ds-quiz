@@ -53,7 +53,7 @@ function cacheDom() {
     dom.lengthSelector = document.getElementById('length-selector');
     dom.specialist = document.getElementById('specialist-settings');
     dom.subjects = document.getElementById('subjects');
-    dom.specialistCount = document.getElementById('specialist-count');
+    dom.specialistTier = document.getElementById('specialist-tier');
     dom.caseChoice = document.getElementById('case-choice');
     dom.topicResults = document.getElementById('topic-results');
     dom.startBtn = document.getElementById('start-btn');
@@ -195,6 +195,9 @@ async function initializeApp() {
         loadAdminQuestions();
         loadHistory();
         loadReviews();
+        for (const [key, preset] of Object.entries(config.presets || {})) {
+            if (preset.difficultyMix) dom.specialistTier.add(new Option(preset.label, key));
+        }
         dom.subjects.innerHTML = Object.keys(questions).map((key, i) =>
             `<label><input type="checkbox" value="${escapeAttribute(key)}" ${i === 0 ? 'checked' : ''}>${formatCategory(key)}</label>`
         ).join('');
@@ -486,7 +489,7 @@ function selectedSubjects() {
 }
 
 function renderCases() {
-    dom.caseChoice.replaceChildren(new Option('Mixed questions', ''));
+    dom.caseChoice.replaceChildren(new Option('Random questions', ''));
     for (const category of selectedSubjects()) {
         const cases = new Set(state.questions[category].map(q => q.caseStudy).filter(Boolean));
         for (const text of cases) {
@@ -497,6 +500,15 @@ function renderCases() {
     dom.caseChoice.disabled = dom.caseChoice.options.length === 1;
 }
 
+function activeDifficultyMix() {
+    if (state.selectedPreset === 'weakness') return null;
+    if (state.selectedPreset === 'specialist') {
+        if (dom.caseChoice.value) return null;
+        return state.config.presets[dom.specialistTier.value]?.difficultyMix || state.config.difficultyMix;
+    }
+    return getActivePreset()?.difficultyMix || state.config.difficultyMix;
+}
+
 function questionPool(category) {
     const pool = state.questions[category] || [];
     if (state.selectedPreset === 'weakness') {
@@ -505,7 +517,7 @@ function questionPool(category) {
     if (state.selectedPreset === 'specialist' && dom.caseChoice.value) {
         return pool.filter(q => q.caseStudy === dom.caseChoice.value);
     }
-    const mix = getActivePreset()?.difficultyMix || state.config.difficultyMix;
+    const mix = activeDifficultyMix();
     return mix ? pool.filter(q => mix[q.difficulty] > 0) : pool;
 }
 
@@ -527,11 +539,15 @@ function buildQuestionCounts() {
         }
     } else if (state.selectedPreset === 'specialist') {
         const subjects = selectedSubjects();
-        const limit = Math.min(Number(dom.specialistCount.value), preset.totalQuestions);
+        const limit = preset.totalQuestions;
         counts = dom.caseChoice.value
             ? Object.fromEntries(subjects.map(key => [key, questionPool(key).length]))
             : distributeQuestionCounts(limit, subjects);
-        for (const key of subjects) counts[key] = Math.min(counts[key], questionPool(key).length);
+        let remaining = limit;
+        for (const key of subjects) {
+            counts[key] = Math.min(counts[key], questionPool(key).length, remaining);
+            remaining -= counts[key];
+        }
     } else if (!preset) {
         counts = state.config?.questionCounts || {};
     } else if (Number.isInteger(preset.totalQuestions)) {
@@ -573,15 +589,18 @@ function renderLengthSelector() {
             : preset.questionsPerCategory * categoryCount;
         const minutes = preset.timeLimitMinutes === undefined ? state.config.timeLimitMinutes : preset.timeLimitMinutes;
         const timeLabel = minutes ? ` · ${minutes} min` : ' · Untimed';
-        const description = key === 'specialist' ? 'Choose subjects or a case study'
+        const description = key === 'specialist' ? `Up to ${total} questions · Choose subjects and tier`
             : key === 'weakness' ? `Up to ${total} due questions`
-            : `${total} questions${key === 'expert' ? ' · Advanced and expert only' : ''}`;
+            : `${total} questions`;
+        const mix = preset.difficultyMix && Object.entries(preset.difficultyMix)
+            .map(([level, weight]) => `${weight * total / 100} ${formatDifficulty(level).toLowerCase()}`).join(' · ');
         return `
             <label class="length-option${isSelected ? ' selected' : ''}">
                 <input type="radio" name="length-preset" value="${key}" ${isSelected ? 'checked' : ''} />
                 <span class="length-copy">
                     <strong>${preset.label}</strong>
                     <span class="length-meta">${description}${timeLabel}</span>
+                    ${mix ? `<span class="length-meta">${mix}</span>` : ''}
                 </span>
             </label>
         `;
@@ -612,7 +631,7 @@ function renderConfigSummary() {
     if (!state.config) return;
 
     dom.specialist.classList.toggle('hidden', state.selectedPreset !== 'specialist');
-    dom.specialistCount.disabled = Boolean(dom.caseChoice.value);
+    dom.specialistTier.disabled = Boolean(dom.caseChoice.value);
     const counts = buildQuestionCounts();
     const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
     dom.startBtn.disabled = !total;
@@ -637,10 +656,14 @@ function renderConfigSummary() {
     });
 
     const timeLimit = getTimeLimit();
+    const specialistNote = state.selectedPreset !== 'specialist' ? ''
+        : dom.caseChoice.value ? 'This case study has its own difficulty mix.'
+        : 'The mix depends on the questions available in your chosen subjects.';
     dom.configSummary.innerHTML = `
         <div class="config-card">
             <details><summary>${total} question${total === 1 ? '' : 's'} across ${items.length} subject${items.length === 1 ? '' : 's'}</summary>
             <ul>${items.join('')}</ul></details>
+            ${specialistNote ? `<p>${specialistNote}</p>` : ''}
             <p>Display mode: <strong>${formatDisplayMode(state.config.displayMode)}</strong></p>
             <p>Passing score: <strong>${state.config.passingScore}%</strong></p>
             ${timeLimit ? `<p>Time limit: <strong>${timeLimit} minutes</strong></p>` : '<p>No time limit</p>'}
@@ -701,7 +724,7 @@ function prepareSelectedQuestions() {
     const counts = buildQuestionCounts();
     const selection = [];
     const review = state.selectedPreset === 'weakness';
-    const mix = getActivePreset()?.difficultyMix || state.config.difficultyMix;
+    const mix = activeDifficultyMix();
     const pools = Object.fromEntries(Object.keys(counts).map(category => {
         const pool = shuffleArray([...questionPool(category)]);
         if (review) pool.sort((a, b) => state.reviews.get(a.id).due - state.reviews.get(b.id).due);
@@ -743,12 +766,34 @@ function prepareSelectedQuestions() {
 
     if (state.config.shuffleQuestions) {
         shuffleArray(selection);
-    } else {
-        const keys = Object.keys(counts);
-        selection.sort((a, b) => keys.indexOf(a.category) - keys.indexOf(b.category));
+        const groups = { easy: [], medium: [], hard: [], expert: [] };
+        for (const question of selection) {
+            // Older custom questions can lack a tier. Keep them in the round without changing their label.
+            const tier = Object.hasOwn(groups, question.difficulty) ? question.difficulty : 'medium';
+            groups[tier].push(question);
+        }
+        state.selectedQuestions = interleave(interleave(groups.easy, groups.medium), interleave(groups.hard, groups.expert));
+        return;
     }
 
+    const keys = Object.keys(counts);
+    selection.sort((a, b) => keys.indexOf(a.category) - keys.indexOf(b.category));
     state.selectedQuestions = selection;
+}
+
+// Spread challenges across the round while retaining random order within each group.
+function interleave(rest, challenges) {
+    const gaps = Array.from({ length: rest.length + 1 }, (_, i) => i);
+    const sizes = distributeQuestionCounts(challenges.length, gaps);
+    const ordered = [];
+    let offset = 0;
+    gaps.forEach(i => {
+        const size = sizes[i];
+        ordered.push(...challenges.slice(offset, offset + size));
+        offset += size;
+        if (i < rest.length) ordered.push(rest[i]);
+    });
+    return ordered;
 }
 
 function cloneQuestionWithCategory(question, category) {
@@ -995,6 +1040,14 @@ function computeResults() {
         ? Math.max(0, Math.round((Date.now() - state.startedAt) / 1000))
         : 0;
 
+    let presetLabel = preset?.label || 'Assessment';
+    if (state.selectedPreset === 'specialist') {
+        const tier = state.config.presets[dom.specialistTier.value];
+        const label = dom.caseChoice.value ? 'Case study' : tier?.label;
+        const subjects = selectedSubjects().filter(key => totalsByCategory.has(key)).map(formatCategory);
+        presetLabel = `Specialist${label ? ` (${label})` : ''}: ${subjects.join(', ')}`;
+    }
+
     return {
         total,
         correct: correctCount,
@@ -1003,9 +1056,7 @@ function computeResults() {
         topics,
         passed: percentage >= state.config.passingScore,
         presetKey: state.selectedPreset,
-        presetLabel: state.selectedPreset === 'specialist'
-            ? `Specialist: ${categoryBreakdown.map(item => formatCategory(item.category)).join(', ')}`
-            : preset?.label || 'Assessment',
+        presetLabel,
         elapsedSeconds,
         autoSubmitted: state.autoSubmitted
     };
@@ -1062,7 +1113,7 @@ function renderScoreBreakdown(breakdown) {
 function renderStrengthsAndWeaknesses(breakdown) {
     const eligible = breakdown.filter(item => item.answered >= MIN_SUBJECT_ANSWERS);
     const note = eligible.length < breakdown.length
-        ? `<p>Strength and focus labels require at least ${MIN_SUBJECT_ANSWERS} questions answered per subject in this attempt. Try Comprehensive or Specialist for more practice in each subject.</p>`
+        ? `<p>Strength and focus labels require at least ${MIN_SUBJECT_ANSWERS} answers per subject. Choose one subject in Specialist for more detailed feedback.</p>`
         : '';
     if (!eligible.length) {
         dom.strengthsWeaknesses.innerHTML = note;

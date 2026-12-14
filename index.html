@@ -23,8 +23,8 @@
             <div class="card">
                 <h2 id="welcome-heading" tabindex="-1">Welcome!</h2>
                 <p>
-                    Practise across the data science curriculum, focus on specific subjects or revisit
-                    questions you missed. After each attempt, review your results by subject and topic.
+                    Start with Foundational and move up when you feel ready. Each round has up to 10
+                    questions. Choose Mixed to try all four levels or Specialist to focus on a subject.
                 </p>
                 <p class="disclaimer">
                     This is a self-assessment for learning and practice. It is not a certification or a
@@ -37,11 +37,11 @@
                 <fieldset id="specialist-settings" class="length-fieldset hidden">
                     <legend>Choose one or more subjects</legend>
                     <div id="subjects"></div>
-                    <label>Questions
-                        <select id="specialist-count"><option>20</option><option>30</option><option>40</option></select>
+                    <label>Difficulty
+                        <select id="specialist-tier"></select>
                     </label>
                     <label>Case study
-                        <select id="case-choice"><option value="">Mixed questions</option></select>
+                        <select id="case-choice"><option value="">Random questions</option></select>
                     </label>
                 </fieldset>
                 <div class="config-summary" id="config-summary"></div>
@@ -62,7 +62,7 @@
                                 <thead>
                                     <tr>
                                         <th scope="col">Completed</th>
-                                        <th scope="col">Length</th>
+                                        <th scope="col">Mode</th>
                                         <th scope="col">Score</th>
                                         <th scope="col">Result</th>
                                         <th scope="col">Time</th>

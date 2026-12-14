@@ -56,18 +56,21 @@ test('subject labels require four answers, while scores still count skipped ques
 
 test('general modes balance subjects and difficulty without losing answer keys', () => {
   const app = quiz();
-  for (const key of ['quick', 'standard', 'full', 'expert']) {
+  for (const key of ['foundational', 'intermediate', 'advanced', 'expert', 'mixed']) {
     const preset = config.presets[key];
     const sample = app.select(key);
-    assert.equal(sample.length, preset.totalQuestions);
+    assert.equal(sample.length, 10);
     assert.equal(new Set(sample.map(q => q.id)).size, sample.length);
     const counts = Object.keys(bank).map(k => sample.filter(q => q.category === k).length);
     assert.ok(Math.max(...counts) - Math.min(...counts) <= 1);
     for (const q of sample) {
       const source = bank[q.category].find(item => item.id === q.id);
       assert.equal(q.options[q.correctAnswer], source.options[source.correctAnswer]);
-      if (key === 'expert') assert.ok(['hard', 'expert'].includes(q.difficulty));
+      assert.ok(preset.difficultyMix[q.difficulty] > 0);
     }
+    const challenges = sample.map(q => ['hard', 'expert'].includes(q.difficulty) ? 'H' : '.').join('');
+    assert.doesNotMatch(challenges, /HHH/);
+    assert.ok(!sample.some((q, i) => q.difficulty === 'expert' && sample[i + 1]?.difficulty === 'expert'));
     const mix = preset.difficultyMix || config.difficultyMix;
     for (const [level, weight] of Object.entries(mix)) {
       const actual = sample.filter(q => q.difficulty === level).length;
@@ -79,10 +82,16 @@ test('general modes balance subjects and difficulty without losing answer keys',
 test('specialist limits subjects, preserves complete cases and shuffles feedback with options', () => {
   const app = quiz();
   app.dom.subjects = { querySelectorAll: () => [{ value: 'regression' }] };
-  app.dom.specialistCount = { value: '20' };
+  app.dom.specialistTier = { value: 'foundational' };
   app.dom.caseChoice = { value: '' };
   const sample = app.select('specialist');
-  assert.equal(sample.length, 20);
+  assert.equal(sample.length, 10);
+  assert.ok(sample.every(q => ['easy', 'medium'].includes(q.difficulty)));
+  assert.match(app.computeResults().presetLabel, /Foundational/);
+  app.dom.specialistTier.value = 'expert';
+  const harder = app.select('specialist');
+  assert.equal(harder.filter(q => q.difficulty === 'expert').length, 4);
+  assert.match(app.computeResults().presetLabel, /Expert/);
   assert.ok(sample.every(q => q.category === 'regression'));
   assert.equal(app.getTimeLimit(), null);
   const scenario = bank.regression.find(q => q.caseStudy && q.rationales).caseStudy;
@@ -96,9 +105,29 @@ test('specialist limits subjects, preserves complete cases and shuffles feedback
   }
 });
 
+test('weakness review retains due custom questions with missing or unrecognised tiers', () => {
+  const app = quiz();
+  const questions = [bank.statistics[0], ...[undefined, 'legacy'].map((difficulty, i) => ({
+    ...bank.statistics[i + 1], id: `admin-${i}`, difficulty
+  }))];
+  app.state.questions = { statistics: questions };
+  for (const q of questions) app.state.reviews.set(q.id, { due: 0, step: 0 });
+  const review = app.select('weakness');
+  assert.equal(review.length, questions.length);
+  assert.deepEqual(new Set(review.map(q => q.id)), new Set(questions.map(q => q.id)));
+});
+
+test('weakness review caps the round at the ten oldest due items', () => {
+  const app = quiz();
+  const due = [...bank.statistics.slice(0, 6), ...bank.regression.slice(0, 6)];
+  due.forEach((q, i) => app.state.reviews.set(q.id, { due: i - 12, step: 0 }));
+  const review = app.select('weakness');
+  assert.deepEqual(new Set(review.map(q => q.id)), new Set(due.slice(0, 10).map(q => q.id)));
+});
+
 test('misses persist, return after 1, 3 and 7 days, then retire', () => {
   const app = quiz();
-  const [first, second] = app.select('quick');
+  const [first, second] = app.select('foundational');
   app.state.selectedQuestions = [first, second];
   app.state.answers.set(first.id, first.correctAnswer);
   app.updateReviews();
@@ -128,7 +157,7 @@ test('saved review-only data stays visible and can be cleared without attempts',
   app.dom.historyBody = { innerHTML: '' };
   app.dom.clearHistoryBtn = { textContent: '' };
   app.dom.specialist = { classList: { toggle() {} } };
-  app.dom.specialistCount = {};
+  app.dom.specialistTier = {};
   app.dom.caseChoice = { value: '' };
   app.dom.startBtn = {};
   app.dom.configSummary = {};
