@@ -306,7 +306,57 @@ a {
 
 .length-selector {
     display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
     gap: 0.5rem;
+}
+
+#subjects {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+
+#specialist-settings label {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    gap: 0.5rem;
+}
+
+#specialist-settings select {
+    min-width: 0;
+    max-width: 70%;
+    min-height: 44px;
+    font: inherit;
+}
+
+.chart-frame {
+    position: relative;
+    min-width: 0;
+}
+
+.question-text, .option span, .explanation-card h4, .explanation-option > span:first-child,
+.review-item p, .case-study, .why-correct p {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.case-study {
+    display: block;
+    margin-bottom: 0.75rem;
+    padding: 0.8rem;
+    background: #eef2ff;
+    border-left: 3px solid var(--primary);
+    font-family: monospace;
+}
+
+.explanation-option small {
+    display: block;
+    margin-top: 0.4rem;
+}
+
+.badge.difficulty.expert {
+    background: #ede9fe;
+    color: #5b21b6;
 }
 
 .length-option {
@@ -627,6 +677,9 @@ a {
 
 .results-overview {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    overflow-wrap: anywhere;
     gap: 1.5rem;
 }
 
@@ -825,7 +878,7 @@ canvas {
 
 @media (max-width: 960px) {
     .results-grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
 
     .results-actions {

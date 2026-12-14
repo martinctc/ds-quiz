@@ -1,6 +1,8 @@
 'use strict';
 
 const HISTORY_STORAGE_KEY = 'ds-quiz:attempts:v1';
+const REVIEW_STORAGE_KEY = 'ds-quiz:review:v1';
+const LEVELS = { easy: 'Foundational', medium: 'Intermediate', hard: 'Advanced', expert: 'Expert' };
 const ADMIN_STORAGE_KEY = 'ds-quiz:admin-questions:v1';
 const DEFAULT_HISTORY_LIMIT = 20;
 const TIMER_WARNING_SECONDS = [300, 60];
@@ -22,6 +24,7 @@ const state = {
     startedAt: null,
     timerWarningsShown: new Set(),
     history: [],
+    reviews: new Map(),
     historyAvailable: true,
     announceTimeout: null,
     adminMode: false,
@@ -47,6 +50,11 @@ function cacheDom() {
     dom.resultsHeading = document.getElementById('results-heading');
     dom.configSummary = document.getElementById('config-summary');
     dom.lengthSelector = document.getElementById('length-selector');
+    dom.specialist = document.getElementById('specialist-settings');
+    dom.subjects = document.getElementById('subjects');
+    dom.specialistCount = document.getElementById('specialist-count');
+    dom.caseChoice = document.getElementById('case-choice');
+    dom.topicResults = document.getElementById('topic-results');
     dom.startBtn = document.getElementById('start-btn');
     dom.prevBtn = document.getElementById('prev-btn');
     dom.nextBtn = document.getElementById('next-btn');
@@ -90,6 +98,11 @@ function cacheDom() {
 function attachEventListeners() {
     dom.startBtn?.addEventListener('click', startAssessment);
     dom.lengthSelector?.addEventListener('change', handleLengthChange);
+    dom.specialist.addEventListener('change', event => {
+        if (dom.subjects.contains(event.target)) renderCases();
+        state.activeQuestionCounts = null;
+        renderConfigSummary();
+    });
     dom.prevBtn?.addEventListener('click', () => navigateQuestion(-1));
     dom.nextBtn?.addEventListener('click', () => navigateQuestion(1));
     dom.reviewBtn?.addEventListener('click', showReview);
@@ -180,6 +193,11 @@ async function initializeApp() {
         state.selectedPreset = config.defaultPreset || (config.presets ? Object.keys(config.presets)[0] : null);
         loadAdminQuestions();
         loadHistory();
+        loadReviews();
+        dom.subjects.innerHTML = Object.keys(questions).map((key, i) =>
+            `<label><input type="checkbox" value="${escapeAttribute(key)}" ${i === 0 ? 'checked' : ''}>${formatCategory(key)}</label>`
+        ).join('');
+        renderCases();
         renderLengthSelector();
         renderConfigSummary();
         renderHistory();
@@ -462,6 +480,34 @@ function distributeQuestionCounts(totalQuestions, categories) {
     return ordered;
 }
 
+function selectedSubjects() {
+    return Array.from(dom.subjects.querySelectorAll(':checked'), input => input.value);
+}
+
+function renderCases() {
+    dom.caseChoice.replaceChildren(new Option('Mixed questions', ''));
+    for (const category of selectedSubjects()) {
+        const cases = new Set(state.questions[category].map(q => q.caseStudy).filter(Boolean));
+        for (const text of cases) {
+            const size = state.questions[category].filter(q => q.caseStudy === text).length;
+            if (size > 1) dom.caseChoice.add(new Option(`${formatCategory(category)} (${size}): ${text.slice(0, 75)}…`, text));
+        }
+    }
+    dom.caseChoice.disabled = dom.caseChoice.options.length === 1;
+}
+
+function questionPool(category) {
+    const pool = state.questions[category] || [];
+    if (state.selectedPreset === 'weakness') {
+        return pool.filter(q => state.reviews.get(q.id)?.due <= Date.now());
+    }
+    if (state.selectedPreset === 'specialist' && dom.caseChoice.value) {
+        return pool.filter(q => q.caseStudy === dom.caseChoice.value);
+    }
+    const mix = getActivePreset()?.difficultyMix || state.config.difficultyMix;
+    return mix ? pool.filter(q => mix[q.difficulty] > 0) : pool;
+}
+
 function buildQuestionCounts() {
     if (state.activeQuestionCounts) {
         return state.activeQuestionCounts;
@@ -471,7 +517,21 @@ function buildQuestionCounts() {
     const categories = Object.keys(state.questions || {});
     let counts;
 
-    if (!preset) {
+    if (state.selectedPreset === 'weakness') {
+        counts = {};
+        const due = categories.flatMap(category => questionPool(category).map(q => ({ category, ...state.reviews.get(q.id) })));
+        shuffleArray(due).sort((a, b) => a.due - b.due);
+        for (const { category } of due.slice(0, preset.totalQuestions)) {
+            counts[category] = (counts[category] || 0) + 1;
+        }
+    } else if (state.selectedPreset === 'specialist') {
+        const subjects = selectedSubjects();
+        const limit = Math.min(Number(dom.specialistCount.value), preset.totalQuestions);
+        counts = dom.caseChoice.value
+            ? Object.fromEntries(subjects.map(key => [key, questionPool(key).length]))
+            : distributeQuestionCounts(limit, subjects);
+        for (const key of subjects) counts[key] = Math.min(counts[key], questionPool(key).length);
+    } else if (!preset) {
         counts = state.config?.questionCounts || {};
     } else if (Number.isInteger(preset.totalQuestions)) {
         counts = distributeQuestionCounts(preset.totalQuestions, categories);
@@ -488,7 +548,7 @@ function buildQuestionCounts() {
 
 function getTimeLimit() {
     const preset = getActivePreset();
-    if (preset && Number.isInteger(preset.timeLimitMinutes)) {
+    if (preset && preset.timeLimitMinutes !== undefined) {
         return preset.timeLimitMinutes;
     }
     return state.config?.timeLimitMinutes ?? null;
@@ -503,21 +563,24 @@ function renderLengthSelector() {
         return;
     }
 
-    const counts = buildQuestionCounts();
-    const categoryCount = Object.keys(counts).length;
+    const categoryCount = Object.keys(state.questions).length;
 
     dom.lengthSelector.innerHTML = Object.entries(presets).map(([key, preset]) => {
         const isSelected = key === state.selectedPreset;
         const total = Number.isInteger(preset.totalQuestions)
             ? preset.totalQuestions
             : preset.questionsPerCategory * categoryCount;
-        const timeLabel = preset.timeLimitMinutes ? ` · ~${preset.timeLimitMinutes} min` : '';
+        const minutes = preset.timeLimitMinutes === undefined ? state.config.timeLimitMinutes : preset.timeLimitMinutes;
+        const timeLabel = minutes ? ` · ${minutes} min` : ' · Untimed';
+        const description = key === 'specialist' ? 'Choose subjects or a case study'
+            : key === 'weakness' ? `Up to ${total} due questions`
+            : `${total} questions${key === 'expert' ? ' · Advanced and expert only' : ''}`;
         return `
             <label class="length-option${isSelected ? ' selected' : ''}">
                 <input type="radio" name="length-preset" value="${key}" ${isSelected ? 'checked' : ''} />
                 <span class="length-copy">
                     <strong>${preset.label}</strong>
-                    <span class="length-meta">${total} questions${timeLabel}</span>
+                    <span class="length-meta">${description}${timeLabel}</span>
                 </span>
             </label>
         `;
@@ -547,10 +610,25 @@ function updateLengthSelectionStyles() {
 function renderConfigSummary() {
     if (!state.config) return;
 
+    dom.specialist.classList.toggle('hidden', state.selectedPreset !== 'specialist');
+    dom.specialistCount.disabled = Boolean(dom.caseChoice.value);
     const counts = buildQuestionCounts();
-    const items = Object.keys(counts).map(category => {
+    const total = Object.values(counts).reduce((sum, n) => sum + n, 0);
+    dom.startBtn.disabled = !total;
+    if (!total) {
+        let message = 'Choose at least one subject to start.';
+        if (state.selectedPreset === 'weakness') {
+            const next = Object.values(state.questions).flat().map(q => state.reviews.get(q.id)?.due).filter(Number.isFinite);
+            message = 'No questions due. Missed questions appear here immediately, then return 1, 3 and 7 days after successful reviews.';
+            if (next.length) message += ` Next review: ${new Date(Math.min(...next)).toLocaleString()}.`;
+            if (!isHistoryEnabled()) message = 'Enable history to track missed questions.';
+        }
+        dom.configSummary.textContent = message;
+        return;
+    }
+    const items = Object.keys(counts).filter(key => counts[key]).map(category => {
         const requested = counts[category];
-        const available = (state.questions?.[category] || []).length;
+        const available = questionPool(category).length;
         const note = available < requested
             ? `Only ${available} available`
             : `${requested} of ${available} available`;
@@ -560,8 +638,8 @@ function renderConfigSummary() {
     const timeLimit = getTimeLimit();
     dom.configSummary.innerHTML = `
         <div class="config-card">
-            <h3>Assessment Settings</h3>
-            <ul>${items.join('')}</ul>
+            <details><summary>${total} question${total === 1 ? '' : 's'} across ${items.length} subject${items.length === 1 ? '' : 's'}</summary>
+            <ul>${items.join('')}</ul></details>
             <p>Display mode: <strong>${formatDisplayMode(state.config.displayMode)}</strong></p>
             <p>Passing score: <strong>${state.config.passingScore}%</strong></p>
             ${timeLimit ? `<p>Time limit: <strong>${timeLimit} minutes</strong></p>` : '<p>No time limit</p>'}
@@ -583,12 +661,19 @@ function configureUiFromSettings() {
 
 function startAssessment() {
     if (!state.config || !state.questions) return;
+    if (state.selectedPreset === 'weakness') state.activeQuestionCounts = null;
 
     if (state.adminMode) {
         closeAdminPanel({ silent: true });
     }
 
-    prepareSelectedQuestions();
+    try {
+        prepareSelectedQuestions();
+    } catch (error) {
+        console.error('Unable to select questions', error);
+        dom.configSummary.textContent = 'Unable to assemble this assessment. Choose another mode or check the question bank.';
+        return;
+    }
 
     if (!state.selectedQuestions.length) {
         dom.configSummary.innerHTML = '<p class="error">No questions available with the current configuration.</p>';
@@ -612,25 +697,54 @@ function startAssessment() {
 }
 
 function prepareSelectedQuestions() {
-    const selection = [];
     const counts = buildQuestionCounts();
-
-    Object.keys(counts).forEach(category => {
-        const requested = counts[category];
-        const pool = [...(state.questions[category] || [])];
-        if (!pool.length) return;
-
-        shuffleArray(pool);
-        const sampleSize = Math.min(requested, pool.length);
-
-        for (let i = 0; i < sampleSize; i += 1) {
-            const question = cloneQuestionWithCategory(pool[i], category);
-            selection.push(question);
+    const selection = [];
+    const review = state.selectedPreset === 'weakness';
+    const mix = getActivePreset()?.difficultyMix || state.config.difficultyMix;
+    const pools = Object.fromEntries(Object.keys(counts).map(category => {
+        const pool = shuffleArray([...questionPool(category)]);
+        if (review) pool.sort((a, b) => state.reviews.get(a.id).due - state.reviews.get(b.id).due);
+        return [category, pool];
+    }));
+    const slots = Object.entries(counts).flatMap(([key, count]) => Array(count).fill(key));
+    if (mix && !review) {
+        // Round by largest remainder, then allocate scarce levels before common ones.
+        const levels = Object.entries(mix).filter(([, weight]) => weight).map(([level, weight]) => {
+            const target = slots.length * weight / 100;
+            const available = Object.entries(pools).reduce((sum, [key, pool]) =>
+                sum + Math.min(counts[key], pool.filter(q => q.difficulty === level).length), 0);
+            return { level, available, quota: Math.floor(target), fraction: target % 1 };
+        });
+        const extra = slots.length - levels.reduce((sum, item) => sum + item.quota, 0);
+        levels.sort((a, b) => b.fraction - a.fraction);
+        levels.slice(0, extra).forEach(item => item.quota++);
+        levels.sort((a, b) => a.available - b.available || a.quota - b.quota);
+        shuffleArray(slots);
+        for (const { level, quota } of levels) {
+            let needed = quota;
+            for (let i = slots.length - 1; i >= 0 && needed; i--) {
+                const key = slots[i];
+                const index = pools[key].findIndex(q => q.difficulty === level);
+                if (index === -1) continue;
+                const [question] = pools[key].splice(index, 1);
+                selection.push(cloneQuestionWithCategory(question, key));
+                slots.splice(i, 1);
+                needed--;
+            }
         }
-    });
+    }
+    // Reviews, legacy configurations and any unfilled specialist slots.
+    for (const key of slots) {
+        const question = pools[key].shift();
+        if (!question) throw new Error(`Insufficient questions in ${key}.`);
+        selection.push(cloneQuestionWithCategory(question, key));
+    }
 
     if (state.config.shuffleQuestions) {
         shuffleArray(selection);
+    } else {
+        const keys = Object.keys(counts);
+        selection.sort((a, b) => keys.indexOf(a.category) - keys.indexOf(b.category));
     }
 
     state.selectedQuestions = selection;
@@ -643,6 +757,9 @@ function cloneQuestionWithCategory(question, category) {
         options: [...question.options],
         correctAnswer: question.correctAnswer,
         difficulty: question.difficulty,
+        topic: question.topic || formatCategory(category),
+        caseStudy: question.caseStudy,
+        rationales: question.rationales,
         explanation: question.explanation,
         category
     };
@@ -651,6 +768,7 @@ function cloneQuestionWithCategory(question, category) {
         const optionPairs = cloned.options.map((option, index) => ({ option, index }));
         shuffleArray(optionPairs);
         cloned.options = optionPairs.map(pair => pair.option);
+        if (question.rationales) cloned.rationales = optionPairs.map(pair => question.rationales[pair.index]);
         cloned.correctAnswer = optionPairs.findIndex(pair => pair.index === question.correctAnswer);
     }
 
@@ -672,6 +790,11 @@ function renderQuestions() {
     }
 }
 
+function questionPrompt(question) {
+    const context = question.caseStudy ? `<span class="case-study">${escapeHtml(question.caseStudy)}</span>` : '';
+    return context + escapeHtml(question.question);
+}
+
 function createQuestionMarkup(question, index) {
     const selectedIndex = state.answers.has(question.id) ? state.answers.get(question.id) : null;
     const questionTextId = `question-text-${question.id}`;
@@ -682,7 +805,7 @@ function createQuestionMarkup(question, index) {
             return `
                 <label class="option${isSelected ? ' selected' : ''}" data-question-id="${question.id}" data-option-index="${optionIndex}">
                     <input type="radio" id="${inputId}" name="${question.id}" value="${optionIndex}" ${isSelected ? 'checked' : ''} />
-                    <span>${optionText}</span>
+                    <span>${escapeHtml(optionText)}</span>
                 </label>
             `;
         })
@@ -693,7 +816,7 @@ function createQuestionMarkup(question, index) {
             <header class="question-header">
                 <div>
                     <p class="question-number">Question ${index + 1}</p>
-                    <p class="question-text" id="${questionTextId}" tabindex="-1">${question.question}</p>
+                    <p class="question-text" id="${questionTextId}" tabindex="-1">${questionPrompt(question)}</p>
                 </div>
                 <div class="question-meta">
                     <span class="badge category">${formatCategory(question.category)}</span>
@@ -781,7 +904,7 @@ function renderReviewList() {
             <article class="review-item ${statusClass}">
                 <div>
                     <p><strong>Question ${index + 1}</strong> · ${formatCategory(question.category)}</p>
-                    <p>${question.question}</p>
+                    <p>${questionPrompt(question)}</p>
                     <p class="status">Status: ${statusText}</p>
                 </div>
                 <button type="button" class="secondary-btn review-jump" data-index="${index}">
@@ -820,6 +943,7 @@ function finalizeAssessment(autoSubmitted = false) {
     stopTimer();
 
     const results = computeResults();
+    updateReviews();
     recordAttempt(results);
     renderResults(results);
     switchView('results');
@@ -832,6 +956,7 @@ function finalizeAssessment(autoSubmitted = false) {
 
 function computeResults() {
     const totalsByCategory = new Map();
+    const topics = new Map();
     let correctCount = 0;
 
     state.selectedQuestions.forEach(question => {
@@ -846,6 +971,11 @@ function computeResults() {
         entry.total += 1;
         if (isCorrect) entry.correct += 1;
         totalsByCategory.set(question.category, entry);
+        const label = `${formatCategory(question.category)} · ${question.topic}`;
+        const topic = topics.get(label) || { correct: 0, total: 0 };
+        topic.total++;
+        if (isCorrect) topic.correct++;
+        topics.set(label, topic);
     });
 
     const total = state.selectedQuestions.length;
@@ -867,9 +997,12 @@ function computeResults() {
         correct: correctCount,
         percentage,
         categoryBreakdown,
+        topics,
         passed: percentage >= state.config.passingScore,
         presetKey: state.selectedPreset,
-        presetLabel: preset?.label || 'Assessment',
+        presetLabel: state.selectedPreset === 'specialist'
+            ? `Specialist: ${categoryBreakdown.map(item => formatCategory(item.category)).join(', ')}`
+            : preset?.label || 'Assessment',
         elapsedSeconds,
         autoSubmitted: state.autoSubmitted
     };
@@ -878,7 +1011,7 @@ function computeResults() {
 function renderResults(results) {
     const passed = results.passed;
     const timeNote = state.autoSubmitted ? ' (submitted automatically when time expired)' : '';
-    const previous = state.config.showHistory !== false ? state.history[1] : null;
+    const previous = state.history.slice(1).find(attempt => attempt.preset === results.presetLabel && attempt.total === results.total);
 
     const parts = [
         `You scored ${results.percentage}% (${results.correct}/${results.total})${timeNote}.`,
@@ -890,12 +1023,16 @@ function renderResults(results) {
     }
 
     if (previous) {
-        parts.push(`Previous attempt: ${previous.percentage}% (${formatDelta(results.percentage - previous.percentage)}).`);
+        parts.push(`Previous ${results.presetLabel} score: ${previous.percentage}% (${formatDelta(results.percentage - previous.percentage)}).`);
     }
+    if (isHistoryEnabled() && results.correct < results.total) parts.push('Revisit missed questions in Weakness review.');
+    if (!state.historyAvailable) parts.push('Progress is available only in this tab because browser storage is unavailable.');
 
     dom.resultSummary.textContent = parts.join(' ');
 
     renderScoreBreakdown(results.categoryBreakdown);
+    dom.topicResults.innerHTML = [...results.topics].sort(([a], [b]) => a.localeCompare(b))
+        .map(([label, score]) => `<p>${escapeHtml(label)}: <strong>${score.correct}/${score.total}</strong></p>`).join('');
     renderStrengthsAndWeaknesses(results.categoryBreakdown);
     renderExplanations();
     renderChartData(results.categoryBreakdown);
@@ -967,7 +1104,7 @@ function renderExplanations() {
 
             return `
                 <li class="${classes.join(' ')}">
-                    <span>${option}</span>
+                    <span>${escapeHtml(option)}${question.rationales ? `<small>${escapeHtml(question.rationales[optionIndex])}</small>` : ''}</span>
                     <span class="option-badges">${badges.join('')}</span>
                 </li>
             `;
@@ -979,12 +1116,13 @@ function renderExplanations() {
 
         return `
             <article class="explanation-card ${isCorrect ? 'correct' : 'incorrect'}">
-                <h4>Question ${index + 1}: ${question.question}</h4>
+                <p>${escapeHtml(question.topic)} · ${formatDifficulty(question.difficulty)}</p>
+                <h4>Question ${index + 1}: ${questionPrompt(question)}</h4>
                 ${answerNote}
                 <ul class="explanation-options">${optionsMarkup}</ul>
                 <div class="why-correct">
                     <p class="why-label">Why this is correct</p>
-                    <p>${question.explanation}</p>
+                    <p>${escapeHtml(question.explanation)}</p>
                 </div>
             </article>
         `;
@@ -1032,6 +1170,7 @@ function renderCategoryChart(breakdown) {
     }
 
     dom.categoryChart.classList.remove('hidden');
+    dom.categoryChart.parentElement.style.height = `${Math.max(140, 30 * breakdown.length + 40)}px`;
     const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
     if (state.chart) {
@@ -1054,6 +1193,7 @@ function renderCategoryChart(breakdown) {
         options: {
             indexAxis: 'y',
             responsive: true,
+            maintainAspectRatio: false,
             animation: reduceMotion ? false : undefined,
             scales: {
                 x: {
@@ -1246,6 +1386,38 @@ function isValidAttempt(attempt) {
         && attempt.correct <= attempt.total;
 }
 
+function loadReviews() {
+    if (!isHistoryEnabled()) return;
+    try {
+        const saved = JSON.parse(window.localStorage.getItem(REVIEW_STORAGE_KEY) || '[]');
+        state.reviews = new Map(saved.filter(([id, item]) => typeof id === 'string'
+            && Number.isFinite(item?.due) && [0, 1, 2, 3].includes(item.step)));
+    } catch (error) {
+        console.warn('Unable to read review schedule', error);
+    }
+}
+
+function updateReviews() {
+    if (!isHistoryEnabled()) return;
+    const now = Date.now();
+    const intervals = [1, 3, 7];
+    for (const { id, correctAnswer } of state.selectedQuestions) {
+        const previous = state.reviews.get(id);
+        if (state.answers.get(id) !== correctAnswer) {
+            state.reviews.set(id, { step: 0, due: now });
+        } else if (previous && previous.due <= now) {
+            if (previous.step === intervals.length) state.reviews.delete(id);
+            else state.reviews.set(id, { step: previous.step + 1, due: now + intervals[previous.step] * 86400000 });
+        }
+    }
+    try {
+        window.localStorage.setItem(REVIEW_STORAGE_KEY, JSON.stringify([...state.reviews]));
+    } catch (error) {
+        console.warn('Unable to save review schedule', error);
+        state.historyAvailable = false;
+    }
+}
+
 function loadHistory() {
     if (!isHistoryEnabled()) {
         state.history = [];
@@ -1311,12 +1483,16 @@ function recordAttempt(results) {
 function clearHistory() {
     if (!state.history.length) return;
 
-    const confirmed = window.confirm('Clear all saved attempts from this browser? This cannot be undone.');
+    const confirmed = window.confirm('Clear all saved attempts and scheduled reviews from this browser? This cannot be undone.');
     if (!confirmed) return;
 
     state.history = [];
+    state.reviews.clear();
+    state.activeQuestionCounts = null;
+    renderConfigSummary();
 
     try {
+        window.localStorage.removeItem(REVIEW_STORAGE_KEY);
         window.localStorage.removeItem(HISTORY_STORAGE_KEY);
     } catch (error) {
         console.warn('Unable to clear attempt history', error);
@@ -1458,6 +1634,9 @@ function escapeAttribute(value) {
 }
 
 function formatCategory(categoryKey) {
+    if (categoryKey === 'llm_ai_agents') return 'LLMs and AI Agents';
+    if (categoryKey === 'domain_knowledge') return 'Business and Product Analytics';
+    if (categoryKey === 'data_visualization') return 'Data Visualisation';
     return categoryKey
         .replace(/_/g, ' ')
         .replace(/\b\w/g, char => char.toUpperCase());
@@ -1469,9 +1648,7 @@ function formatDisplayMode(mode) {
 }
 
 function formatDifficulty(difficulty) {
-    return difficulty
-        ? difficulty.replace(/\b\w/g, char => char.toUpperCase())
-        : 'Unknown';
+    return LEVELS[difficulty] || 'Unknown';
 }
 
 function formatTime(totalSeconds) {

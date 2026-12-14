@@ -2,20 +2,37 @@
     "presets": {
         "quick": {
             "label": "Quick",
-            "totalQuestions": 10,
-            "timeLimitMinutes": 10
+            "totalQuestions": 15,
+            "timeLimitMinutes": 15
         },
         "standard": {
             "label": "Standard",
-            "totalQuestions": 20,
-            "timeLimitMinutes": 20
+            "totalQuestions": 40,
+            "timeLimitMinutes": 50
         },
         "full": {
-            "label": "Full",
-            "totalQuestions": 30,
-            "timeLimitMinutes": 30
+            "label": "Comprehensive",
+            "totalQuestions": 80,
+            "timeLimitMinutes": 110
+        },
+        "expert": {
+            "label": "Expert",
+            "totalQuestions": 50,
+            "timeLimitMinutes": 90,
+            "difficultyMix": { "hard": 50, "expert": 50 }
+        },
+        "specialist": {
+            "label": "Specialist",
+            "totalQuestions": 40,
+            "timeLimitMinutes": null
+        },
+        "weakness": {
+            "label": "Weakness review",
+            "totalQuestions": 20,
+            "timeLimitMinutes": null
         }
     },
+    "difficultyMix": { "easy": 15, "medium": 35, "hard": 35, "expert": 15 },
     "defaultPreset": "standard",
     "displayMode": "one-at-a-time",
     "allowReview": true,
